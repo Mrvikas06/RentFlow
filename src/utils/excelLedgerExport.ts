@@ -35,6 +35,20 @@ export const exportComprehensiveExcelLedger = ({
   selectedMonth,
   filename,
 }: ExportLedgerOptions) => {
+  const roomMap = new Map(rooms.map((r) => [r.id, r]));
+  const tenantMap = new Map(tenants.map((t) => [t.id, t]));
+  const paymentByInvoice = new Map<string, PaymentTransaction>();
+  const paymentByRoomMonth = new Map<string, PaymentTransaction>();
+  payments.forEach((p) => {
+    if (p.invoiceId && !paymentByInvoice.has(p.invoiceId)) {
+      paymentByInvoice.set(p.invoiceId, p);
+    }
+    const rmKey = `${p.roomId}:${p.month}`;
+    if (!paymentByRoomMonth.has(rmKey)) {
+      paymentByRoomMonth.set(rmKey, p);
+    }
+  });
+
   // Sort invoices chronologically by month, then room number
   const sortedInvoices = [...invoices].sort((a, b) => {
     if (a.month !== b.month) return a.month.localeCompare(b.month);
@@ -77,11 +91,11 @@ export const exportComprehensiveExcelLedger = ({
       let monthBalance = 0;
 
       monthInvs.forEach((inv, idx) => {
-        const room = rooms.find((r) => r.id === inv.roomId);
-        const tenant = tenants.find((t) => t.id === inv.tenantId);
-        const payment = payments.find(
-          (p) => p.invoiceId === inv.id || (p.roomId === inv.roomId && p.month === inv.month)
-        );
+        const room = roomMap.get(inv.roomId);
+        const tenant = tenantMap.get(inv.tenantId);
+        const payment =
+          paymentByInvoice.get(inv.id) ||
+          paymentByRoomMonth.get(`${inv.roomId}:${inv.month}`);
 
         const accNo =
           inv.accountNumber ||
