@@ -1,0 +1,321 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 1. Account & User Management
+enum Role {
+  SUPER_ADMIN
+  PROPERTY_MANAGER
+  LANDLORD
+  STAFF
+}
+
+model Account {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  name         String
+  role         Role          @default(LANDLORD)
+  phone        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  buildings    Building[]
+  auditLogs    AuditLog[]
+
+  @@map("accounts")
+}
+
+// 2. Property Owners
+model PropertyOwner {
+  id           String        @id @default(uuid())
+  name         String
+  phone        String
+  email        String?
+  pan          String?
+  address      String?
+  bankAccount  String?
+  ifscCode     String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  buildings    Building[]
+
+  @@map("property_owners")
+}
+
+// 3. Buildings & Floors
+model Building {
+  id                  String        @id @default(uuid())
+  name                String
+  address             String
+  floors              Int           @default(1)
+  totalRooms          Int           @default(1)
+  defaultRatePerUnit  Decimal       @default(9.00) @db.Decimal(10, 2)
+  description         String?
+  ownerId             String
+  owner               PropertyOwner @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  accountId           String?
+  account             Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  rooms               Room[]
+  invoices            Invoice[]
+  expenses            Expense[]
+
+  @@map("buildings")
+}
+
+// 4. Rooms
+enum RoomType {
+  ROOM_1BHK
+  ROOM_2BHK
+  ROOM_3BHK
+  STUDIO
+  SINGLE_ROOM
+}
+
+enum RoomStatus {
+  OCCUPIED
+  VACANT
+  MAINTENANCE
+}
+
+model Room {
+  id              String        @id @default(uuid())
+  buildingId      String
+  building        Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  number          String
+  floor           Int           @default(1)
+  type            RoomType      @default(ROOM_1BHK)
+  rent            Decimal       @db.Decimal(10, 2)
+  deposit         Decimal       @db.Decimal(10, 2)
+  prevReading     Decimal       @default(0) @db.Decimal(10, 2)
+  currReading     Decimal       @default(0) @db.Decimal(10, 2)
+  ratePerUnit     Decimal       @default(9.00) @db.Decimal(10, 2)
+  status          RoomStatus    @default(VACANT)
+  amenities       String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  tenancies       Tenancy[]
+  invoices        Invoice[]
+  meterReadings   MeterReading[]
+
+  @@unique([buildingId, number])
+  @@map("rooms")
+}
+
+// 5. Tenants
+enum TenantStatus {
+  ACTIVE
+  VACATED
+  SUSPENDED
+}
+
+model Tenant {
+  id              String        @id @default(uuid())
+  tenantCode      String        @unique // e.g. T001
+  name            String
+  phone           String
+  email           String?
+  aadhar          String?
+  emergencyName   String?
+  emergencyPhone  String?
+  status          TenantStatus  @default(ACTIVE)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  tenancies       Tenancy[]
+  invoices        Invoice[]
+  payments        Payment[]
+
+  @@map("tenants")
+}
+
+// 6. Tenancy Management (historical tracking of occupancy)
+model Tenancy {
+  id              String        @id @default(uuid())
+  tenantId        String
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roomId          String
+  room            Room          @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  startDate       DateTime
+  endDate         DateTime?
+  monthlyRent     Decimal       @db.Decimal(10, 2)
+  depositPaid     Decimal       @db.Decimal(10, 2)
+  isActive        Boolean       @default(true)
+  vacatedAt       DateTime?
+  vacateReason    String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@map("tenancies")
+}
+
+// 7. Meter Readings (audit log of sub-meter changes)
+model MeterReading {
+  id              String        @id @default(uuid())
+  roomId          String
+  room            Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  month           String        // YYYY-MM
+  prevReading     Decimal       @db.Decimal(10, 2)
+  currReading     Decimal       @db.Decimal(10, 2)
+  unitsConsumed   Decimal       @db.Decimal(10, 2)
+  ratePerUnit     Decimal       @db.Decimal(10, 2)
+  electricityDue  Decimal       @db.Decimal(10, 2)
+  readingDate     DateTime      @default(now())
+  loggedBy        String?
+  createdAt       DateTime      @default(now())
+
+  @@map("meter_readings")
+}
+
+// 8. Invoices (Rent + Meter Electricity)
+enum InvoiceStatus {
+  PENDING
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model Invoice {
+  id                String        @id @default(uuid())
+  invoiceNumber     String        @unique
+  tenantId          String
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roomId            String
+  room              Room          @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  buildingId        String
+  building          Building      @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  month             String        // YYYY-MM
+  rentAmount        Decimal       @db.Decimal(10, 2)
+  
+  // Meter calculations
+  prevReading       Decimal       @default(0) @db.Decimal(10, 2)
+  currReading       Decimal       @default(0) @db.Decimal(10, 2)
+  unitsConsumed     Decimal       @default(0) @db.Decimal(10, 2)
+  ratePerUnit       Decimal       @default(9.00) @db.Decimal(10, 2)
+  electricityAmount Decimal       @default(0) @db.Decimal(10, 2)
+  
+  totalDue          Decimal       @db.Decimal(10, 2)
+  paidAmount        Decimal       @default(0) @db.Decimal(10, 2)
+  balanceDue        Decimal       @db.Decimal(10, 2)
+  status            InvoiceStatus @default(PENDING)
+  dueDate           DateTime
+  generatedDate     DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  allocations       PaymentAllocation[]
+
+  @@unique([roomId, month])
+  @@map("invoices")
+}
+
+// 9. Payments & Transactions
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+  OTHER
+}
+
+enum PaymentStatus {
+  COMPLETED
+  REVERTED
+}
+
+model Payment {
+  id              String             @id @default(uuid())
+  receiptNumber   String             @unique
+  tenantId        String
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  month           String             // YYYY-MM
+  amount          Decimal            @db.Decimal(10, 2)
+  mode            PaymentMode        @default(UPI)
+  paymentDate     DateTime           @default(now())
+  referenceNo     String?
+  status          PaymentStatus      @default(COMPLETED)
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  allocations     PaymentAllocation[]
+
+  @@map("payments")
+}
+
+// 10. Payment Allocations (explicit allocation across Rent vs Electricity)
+model PaymentAllocation {
+  id              String        @id @default(uuid())
+  paymentId       String
+  payment         Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoiceId       String
+  invoice         Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  rentPortion     Decimal       @default(0) @db.Decimal(10, 2)
+  elecPortion     Decimal       @default(0) @db.Decimal(10, 2)
+  allocatedAmount Decimal       @db.Decimal(10, 2)
+  createdAt       DateTime      @default(now())
+
+  @@map("payment_allocations")
+}
+
+// 11. Security Deposits
+enum DepositStatus {
+  HELD
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FORFEITED
+}
+
+model SecurityDeposit {
+  id              String        @id @default(uuid())
+  tenantId        String
+  roomId          String
+  amount          Decimal       @db.Decimal(10, 2)
+  status          DepositStatus @default(HELD)
+  receivedDate    DateTime      @default(now())
+  refundedDate    DateTime?
+  refundedAmount  Decimal?      @db.Decimal(10, 2)
+  deductions      Decimal?      @db.Decimal(10, 2)
+  deductionReason String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@map("security_deposits")
+}
+
+// 12. Expenses & Property Maintenance
+model Expense {
+  id              String        @id @default(uuid())
+  buildingId      String
+  building        Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  title           String
+  category        String        // Maintenance, Electrical, Plumbing, Staff, Municipal
+  amount          Decimal       @db.Decimal(10, 2)
+  expenseDate     DateTime      @default(now())
+  vendor          String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  @@map("expenses")
+}
+
+// 13. Audit Logs
+model AuditLog {
+  id              String        @id @default(uuid())
+  accountId       String?
+  account         Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  action          String        // CREATE_INVOICE, RECORD_PAYMENT, METER_UPDATE, etc.
+  entity          String        // Building, Room, Tenant, Payment, etc.
+  entityId        String?
+  details         String?       @db.Text
+  ipAddress       String?
+  createdAt       DateTime      @default(now())
+
+  @@map("audit_logs")
+}
+
