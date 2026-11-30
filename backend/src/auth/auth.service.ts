@@ -18,8 +18,12 @@ export class AuthService {
         return result;
       }
     } catch {
-      // Fallback for demo login if db is not connected yet
-      if (email === 'admin@rentflow.co' && pass === 'Admin@123') {
+      // Fallback for demo login only in non-production environments when DB is unavailable
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        email === 'admin@rentflow.co' &&
+        pass === 'Admin@123'
+      ) {
         return {
           id: 'demo-admin-id',
           email: 'admin@rentflow.co',
