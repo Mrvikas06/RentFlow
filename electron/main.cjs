@@ -61,10 +61,15 @@ ipcMain.handle('db:backup', async () => {
   });
 
   if (!result.canceled && result.filePath) {
-    const data = readFromLocalDisk();
-    if (data) {
-      fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), 'utf8');
-      return { success: true, path: result.filePath };
+    try {
+      const data = readFromLocalDisk();
+      if (data) {
+        fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), 'utf8');
+        return { success: true, path: result.filePath };
+      }
+    } catch (err) {
+      console.error('Failed to write backup:', err);
+      return { success: false, error: err.message };
     }
   }
   return { success: false };
@@ -86,7 +91,7 @@ function createWindow() {
     minHeight: 720,
     title: 'RentFlow — Enterprise Rental Property Management',
     backgroundColor: '#191719',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
