@@ -1,7 +1,7 @@
 import { PaymentTransaction, UserProfileSettings, Invoice, Room, Tenant } from '../types';
 
 export function numberToIndianWords(num: number): string {
-  if (!num || isNaN(num)) return 'Zero Rupees Only';
+  if (!num || !Number.isFinite(num)) return 'Zero Rupees Only';
   const a = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
     'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen',
