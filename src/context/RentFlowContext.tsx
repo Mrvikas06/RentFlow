@@ -240,13 +240,17 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Dual-Storage Synchronization: LocalStorage + Local PC AppData Disk File
   useEffect(() => {
     // 1. Web LocalStorage backup
-    localStorage.setItem(STORAGE_KEY + '_owners', JSON.stringify(owners));
-    localStorage.setItem(STORAGE_KEY + '_buildings', JSON.stringify(buildings));
-    localStorage.setItem(STORAGE_KEY + '_rooms', JSON.stringify(rooms));
-    localStorage.setItem(STORAGE_KEY + '_tenants', JSON.stringify(tenants));
-    localStorage.setItem(STORAGE_KEY + '_invoices', JSON.stringify(invoices));
-    localStorage.setItem(STORAGE_KEY + '_payments', JSON.stringify(payments));
-    localStorage.setItem(STORAGE_KEY + '_settings', JSON.stringify(userSettings));
+    try {
+      localStorage.setItem(STORAGE_KEY + '_owners', JSON.stringify(owners));
+      localStorage.setItem(STORAGE_KEY + '_buildings', JSON.stringify(buildings));
+      localStorage.setItem(STORAGE_KEY + '_rooms', JSON.stringify(rooms));
+      localStorage.setItem(STORAGE_KEY + '_tenants', JSON.stringify(tenants));
+      localStorage.setItem(STORAGE_KEY + '_invoices', JSON.stringify(invoices));
+      localStorage.setItem(STORAGE_KEY + '_payments', JSON.stringify(payments));
+      localStorage.setItem(STORAGE_KEY + '_settings', JSON.stringify(userSettings));
+    } catch (e) {
+      console.error('Failed to persist state to localStorage:', e);
+    }
 
     // 2. Local PC File System Atomic Disk Sync (when running in Desktop app)
     const bridge = (window as any).rentflowStorage;
