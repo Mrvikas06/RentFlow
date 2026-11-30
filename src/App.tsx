@@ -3,6 +3,7 @@ import { RentFlowProvider, useRentFlow } from './context/RentFlowContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { ToastContainer } from './components/layout/ToastContainer';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { TenantDetailDrawer } from './components/tenants/TenantDetailDrawer';
 import { RecordPaymentModal } from './components/modals/RecordPaymentModal';
 import { RegisterTenantModal } from './components/modals/RegisterTenantModal';
@@ -145,9 +146,11 @@ const AppContent: React.FC = () => {
 
 export function App() {
   return (
-    <RentFlowProvider>
-      <AppContent />
-    </RentFlowProvider>
+    <ErrorBoundary>
+      <RentFlowProvider>
+        <AppContent />
+      </RentFlowProvider>
+    </ErrorBoundary>
   );
 }
 
