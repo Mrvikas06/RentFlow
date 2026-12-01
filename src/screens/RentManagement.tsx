@@ -38,7 +38,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
     selectedMonth,
     setSelectedMonth,
     updateRoomRent,
-    updateInvoiceMaintenance,
+    updateInvoiceCharges,
     showToast,
     userSettings,
   } = useRentFlow();
@@ -48,11 +48,14 @@ export const RentManagement: React.FC<RentManagementProps> = ({
     roomNumber: string;
     currentRent: number;
   } | null>(null);
-  const [editingMaintenanceItem, setEditingMaintenanceItem] = useState<{
+  const [editingCharge, setEditingCharge] = useState<{
     id: string;
+    field: 'electricityAmount' | 'maintenanceAmount' | 'otherCharges' | 'previousBalance';
+    label: string;
     tenantName: string;
     roomNumber: string;
     amount: number;
+    dueMonth?: string;
   } | null>(null);
   const [newRentAmount, setNewRentAmount] = useState<number>(0);
   const [effectiveDate, setEffectiveDate] = useState<string>(
@@ -546,7 +549,23 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                     {item.unitsConsumed} u
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-medium text-amber-400">
-                    ₹{item.elecAmount.toLocaleString('en-IN')}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCharge({
+                          id: item.id,
+                          field: 'electricityAmount',
+                          label: 'Electricity Bill',
+                          tenantName: item.tenantName,
+                          roomNumber: item.roomNumber,
+                          amount: item.elecAmount,
+                        })
+                      }
+                      className="hover:text-amber-200 hover:underline decoration-dotted underline-offset-4 cursor-pointer"
+                      title="Click to edit electricity bill"
+                    >
+                      ₹{item.elecAmount.toLocaleString('en-IN')}
+                    </button>
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-medium text-neutral-200">
                     ₹{item.rentAmount.toLocaleString('en-IN')}
@@ -555,8 +574,10 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setEditingMaintenanceItem({
+                        setEditingCharge({
                           id: item.id,
+                          field: 'maintenanceAmount',
+                          label: 'Maintenance',
                           tenantName: item.tenantName,
                           roomNumber: item.roomNumber,
                           amount: item.maintenanceAmount,
@@ -569,10 +590,43 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                     </button>
                   </td>
                   <td className="py-3 px-2 text-right font-mono text-neutral-500">
-                    ₹{item.other.toLocaleString('en-IN')}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCharge({
+                          id: item.id,
+                          field: 'otherCharges',
+                          label: 'Fine / Cost',
+                          tenantName: item.tenantName,
+                          roomNumber: item.roomNumber,
+                          amount: item.other,
+                        })
+                      }
+                      className="hover:text-white hover:underline decoration-dotted underline-offset-4 cursor-pointer"
+                      title="Click to edit fine or other cost"
+                    >
+                      ₹{item.other.toLocaleString('en-IN')}
+                    </button>
                   </td>
                   <td className="py-3 px-3 text-right font-mono text-neutral-400">
-                    {item.arrears !== 0 ? `₹${item.arrears.toLocaleString('en-IN')}` : '₹0'}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCharge({
+                          id: item.id,
+                          field: 'previousBalance',
+                          label: 'Previous Due',
+                          tenantName: item.tenantName,
+                          roomNumber: item.roomNumber,
+                          amount: item.arrears,
+                          dueMonth: '',
+                        })
+                      }
+                      className="hover:text-white hover:underline decoration-dotted underline-offset-4 cursor-pointer"
+                      title="Click to edit previous due"
+                    >
+                      {item.arrears !== 0 ? `₹${item.arrears.toLocaleString('en-IN')}` : '₹0'}
+                    </button>
                   </td>
                   <td className="py-3 px-3 text-right font-bold text-white font-mono bg-[#201d22]">
                     ₹{item.totalDue.toLocaleString('en-IN')}
@@ -750,35 +804,40 @@ export const RentManagement: React.FC<RentManagementProps> = ({
         </Modal>
       )}
 
-      {/* Update Maintenance Modal */}
+      {/* Update Invoice Charge Modal */}
       <Modal
-        isOpen={!!editingMaintenanceItem}
-        onClose={() => setEditingMaintenanceItem(null)}
-        title={`Maintenance — Unit ${editingMaintenanceItem?.roomNumber || ''}`}
-        subtitle={`Add or update maintenance charge for ${editingMaintenanceItem?.tenantName || ''}`}
+        isOpen={!!editingCharge}
+        onClose={() => setEditingCharge(null)}
+        title={`${editingCharge?.label || 'Charge'} — Unit ${editingCharge?.roomNumber || ''}`}
+        subtitle={`Add or update ${editingCharge?.label?.toLowerCase() || 'charge'} for ${editingCharge?.tenantName || ''}`}
         maxWidth="sm"
       >
-        {editingMaintenanceItem && (
+        {editingCharge && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              updateInvoiceMaintenance(editingMaintenanceItem.id, editingMaintenanceItem.amount);
-              setEditingMaintenanceItem(null);
+              updateInvoiceCharges(editingCharge.id, {
+                [editingCharge.field]: editingCharge.amount,
+                ...(editingCharge.field === 'previousBalance' && editingCharge.dueMonth
+                  ? { previousDueMonth: editingCharge.dueMonth }
+                  : {}),
+              });
+              setEditingCharge(null);
             }}
             className="space-y-4"
           >
             <div>
               <label className="block text-xs font-semibold text-neutral-300 uppercase mb-1">
-                Maintenance Amount (₹) *
+                {editingCharge.label} Amount (₹) *
               </label>
               <input
                 type="number"
                 min="0"
-                step="50"
-                value={editingMaintenanceItem.amount}
+                step="10"
+                value={editingCharge.amount}
                 onChange={(e) =>
-                  setEditingMaintenanceItem({
-                    ...editingMaintenanceItem,
+                  setEditingCharge({
+                    ...editingCharge,
                     amount: Number(e.target.value),
                   })
                 }
@@ -787,10 +846,30 @@ export const RentManagement: React.FC<RentManagementProps> = ({
               />
             </div>
 
+            {editingCharge.field === 'previousBalance' && (
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 uppercase mb-1">
+                  Due Month (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. November 2026"
+                  value={editingCharge.dueMonth || ''}
+                  onChange={(e) =>
+                    setEditingCharge({
+                      ...editingCharge,
+                      dueMonth: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 text-sm bg-[#201d22] border border-[#2e2a32] rounded-xl focus:border-[#830000] outline-none text-white"
+                />
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#28252a]">
               <button
                 type="button"
-                onClick={() => setEditingMaintenanceItem(null)}
+                onClick={() => setEditingCharge(null)}
                 className="px-4 py-2 text-sm font-medium text-neutral-400 hover:text-white hover:bg-[#201d22] rounded-xl transition-colors"
               >
                 Cancel
@@ -799,7 +878,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                 type="submit"
                 className="px-4 py-2 text-sm font-semibold text-white bg-[#830000] hover:bg-[#9e0303] rounded-xl transition-colors"
               >
-                Save Maintenance
+                Save {editingCharge.label}
               </button>
             </div>
           </form>

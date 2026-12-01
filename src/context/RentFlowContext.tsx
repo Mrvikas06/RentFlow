@@ -72,6 +72,16 @@ interface RentFlowContextType {
 
   updateRoomRent: (roomId: string, newRent: number) => void;
   updateInvoiceMaintenance: (invoiceId: string, maintenanceAmount: number) => void;
+  updateInvoiceCharges: (
+    invoiceId: string,
+    updates: {
+      electricityAmount?: number;
+      maintenanceAmount?: number;
+      otherCharges?: number;
+      previousBalance?: number;
+      previousDueMonth?: string;
+    }
+  ) => void;
   recordMeterReading: (roomId: string, prevReading: number, currReading: number, ratePerUnit?: number) => void;
   updateBuildingDefaultRate: (buildingId: string, newRate: number) => void;
   updateRoomTariffRate: (roomId: string, newRate: number) => void;
@@ -942,28 +952,59 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
-  const updateInvoiceMaintenance = (invoiceId: string, maintenanceAmount: number) => {
-    const safeAmount = Math.max(0, Number(maintenanceAmount) || 0);
+  const updateInvoiceCharges = (
+    invoiceId: string,
+    updates: {
+      electricityAmount?: number;
+      maintenanceAmount?: number;
+      otherCharges?: number;
+      previousBalance?: number;
+      previousDueMonth?: string;
+    }
+  ) => {
     setInvoices((prev) =>
       prev.map((inv) => {
         if (inv.id !== invoiceId) return inv;
+        const electricityAmount =
+          updates.electricityAmount !== undefined
+            ? Math.max(0, Number(updates.electricityAmount) || 0)
+            : inv.electricityAmount;
+        const maintenanceAmount =
+          updates.maintenanceAmount !== undefined
+            ? Math.max(0, Number(updates.maintenanceAmount) || 0)
+            : inv.maintenanceAmount || 0;
+        const otherCharges =
+          updates.otherCharges !== undefined
+            ? Math.max(0, Number(updates.otherCharges) || 0)
+            : inv.otherCharges || 0;
+        const previousBalance =
+          updates.previousBalance !== undefined
+            ? Math.max(0, Number(updates.previousBalance) || 0)
+            : inv.previousBalance || 0;
+        const previousDueMonth =
+          updates.previousDueMonth !== undefined ? updates.previousDueMonth : inv.previousDueMonth;
+
         const totalDue =
-          inv.rentAmount +
-          safeAmount +
-          inv.electricityAmount +
-          (inv.otherCharges || 0) +
-          (inv.previousBalance || 0);
+          inv.rentAmount + maintenanceAmount + electricityAmount + otherCharges + previousBalance;
         const balanceDue = totalDue - inv.paidAmount;
         return {
           ...inv,
-          maintenanceAmount: safeAmount,
+          electricityAmount,
+          maintenanceAmount,
+          otherCharges,
+          previousBalance,
+          previousDueMonth,
           totalDue,
           balanceDue,
           status: balanceDue <= 0 ? 'paid' : inv.paidAmount > 0 ? 'partial' : inv.status,
         };
       })
     );
-    showToast(`Maintenance updated to ₹${safeAmount.toLocaleString('en-IN')}`, 'success');
+    showToast('Invoice charges updated successfully', 'success');
+  };
+
+  const updateInvoiceMaintenance = (invoiceId: string, maintenanceAmount: number) => {
+    updateInvoiceCharges(invoiceId, { maintenanceAmount });
   };
 
   const updateRoomRent = (roomId: string, newRent: number) => {
@@ -1371,6 +1412,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recordPayment,
         updateRoomRent,
         updateInvoiceMaintenance,
+        updateInvoiceCharges,
         recordMeterReading,
         updateBuildingDefaultRate,
         updateRoomTariffRate,
