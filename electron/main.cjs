@@ -20,7 +20,12 @@ function saveToLocalDisk(data) {
     const serialized = JSON.stringify(data, null, 2);
     // Write to temporary file first then rename atomically to prevent corruption
     fs.writeFileSync(tempPath, serialized, 'utf8');
-    fs.renameSync(tempPath, dbFilePath);
+    try {
+      fs.renameSync(tempPath, dbFilePath);
+    } catch (renameErr) {
+      // Fallback on Windows if target file is briefly locked by AV/indexer
+      fs.writeFileSync(dbFilePath, serialized, 'utf8');
+    }
     return { success: true };
   } catch (err) {
     console.error('Failed to write database to disk:', err);
