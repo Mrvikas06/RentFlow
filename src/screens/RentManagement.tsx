@@ -173,8 +173,9 @@ export const RentManagement: React.FC<RentManagementProps> = ({
         const elecAmount = inv.electricityAmount || 0;
         const rentAmount = inv.rentAmount || 0;
         const arrears = inv.previousBalance || 0;
+        const maintenanceAmount = inv.maintenanceAmount || 0;
         const other = inv.otherCharges || 0;
-        const totalDue = inv.totalDue || rentAmount + elecAmount + arrears + other;
+        const totalDue = inv.totalDue || rentAmount + maintenanceAmount + elecAmount + arrears + other;
         const totalPaid = inv.paidAmount || mPays.reduce((sum, p) => sum + p.amount, 0);
         const balanceDue = inv.balanceDue !== undefined ? inv.balanceDue : Math.max(0, totalDue - totalPaid);
 
@@ -188,6 +189,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
 
         return {
           id: inv.id,
+          maintenanceAmount,
           accountNumber: inv.accountNumber || tenant?.accountNumber || room?.meterNumber || '314000000',
           roomNumber: roomNum,
           tenantId: tenant?.id || inv.tenantId,
@@ -542,7 +544,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                     ₹{item.rentAmount.toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-medium text-neutral-300">
-                    ₹{(item.invoice?.maintenanceAmount || 0).toLocaleString('en-IN')}
+                    ₹{item.maintenanceAmount.toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-2 text-right font-mono text-neutral-500">
                     ₹{item.other.toLocaleString('en-IN')}
@@ -636,7 +638,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                   ₹{totalRent.toLocaleString('en-IN')}
                 </td>
                 <td className="py-3 px-3 text-right font-mono text-neutral-300">
-                  ₹{rentRegister.reduce((s, i) => s + (i.invoice?.maintenanceAmount || 0), 0).toLocaleString('en-IN')}
+                  ₹{rentRegister.reduce((s, i) => s + i.maintenanceAmount, 0).toLocaleString('en-IN')}
                 </td>
                 <td className="py-3 px-2 text-right font-mono text-neutral-400">
                   ₹{totalOther.toLocaleString('en-IN')}
