@@ -67,6 +67,7 @@ export const exportComprehensiveExcelLedger = ({
 
   let grandElec = 0;
   let grandRent = 0;
+  let grandMaintenance = 0;
   let grandOther = 0;
   let grandArrears = 0;
   let grandTotalDue = 0;
@@ -84,6 +85,7 @@ export const exportComprehensiveExcelLedger = ({
       let monthElec = 0;
       let monthUnits = 0;
       let monthRent = 0;
+      let monthMaintenance = 0;
       let monthOther = 0;
       let monthArrears = 0;
       let monthTotalDue = 0;
@@ -109,9 +111,10 @@ export const exportComprehensiveExcelLedger = ({
         const units = inv.unitsConsumed || 0;
         const elec = inv.electricityAmount || 0;
         const rent = inv.rentAmount || 0;
+        const maintenance = inv.maintenanceAmount || 0;
         const other = inv.otherCharges || 0;
         const arrears = inv.previousBalance || 0;
-        const total = inv.totalDue || rent + elec + other + arrears;
+        const total = inv.totalDue || rent + maintenance + elec + other + arrears;
         const paid = inv.paidAmount || (payment ? payment.amount : 0);
         const bal = inv.balanceDue !== undefined ? inv.balanceDue : total - paid;
 
@@ -129,11 +132,18 @@ export const exportComprehensiveExcelLedger = ({
         monthElec += elec;
         monthUnits += units;
         monthRent += rent;
+        monthMaintenance += maintenance;
         monthOther += other;
         monthArrears += arrears;
         monthTotalDue += total;
         monthPaid += paid;
         monthBalance += bal;
+
+        const dueMonthLabel =
+          inv.previousDueMonth ||
+          (arrears > 0 && mParts[1]
+            ? MONTH_NAMES[String(Number(mParts[1]) === 1 ? 12 : Number(mParts[1]) - 1).padStart(2, '0')] || 'Prev Month'
+            : '-');
 
         exportRows.push({
           'Month': idx === 0 ? monthLabel : '',
@@ -144,9 +154,11 @@ export const exportComprehensiveExcelLedger = ({
           'Curr Meter': currMeter,
           'Units Used': units,
           'El. Bill': elec,
-          'Ment+rent': rent,
+          'Rent': rent,
+          'Maintenance': maintenance,
           ' Fine/R.Cost': other,
-          'Last Due': arrears,
+          'Previous Due': arrears,
+          'Due Month': dueMonthLabel,
           'Total': total,
           'Paid Amount': paid > 0 ? paid : 0,
           'Left Amount ': bal,
@@ -165,9 +177,11 @@ export const exportComprehensiveExcelLedger = ({
         'Curr Meter': '',
         'Units Used': monthUnits,
         'El. Bill': monthElec,
-        'Ment+rent': monthRent,
+        'Rent': monthRent,
+        'Maintenance': monthMaintenance,
         ' Fine/R.Cost': monthOther,
-        'Last Due': monthArrears,
+        'Previous Due': monthArrears,
+        'Due Month': '',
         'Total': monthTotalDue,
         'Paid Amount': monthPaid,
         'Left Amount ': monthBalance,
@@ -180,6 +194,7 @@ export const exportComprehensiveExcelLedger = ({
 
       grandElec += monthElec;
       grandRent += monthRent;
+      grandMaintenance += monthMaintenance;
       grandOther += monthOther;
       grandArrears += monthArrears;
       grandTotalDue += monthTotalDue;
@@ -198,9 +213,11 @@ export const exportComprehensiveExcelLedger = ({
       'Curr Meter': '',
       'Units Used': '',
       'El. Bill': grandElec,
-      'Ment+rent': grandRent,
+      'Rent': grandRent,
+      'Maintenance': grandMaintenance,
       ' Fine/R.Cost': grandOther,
-      'Last Due': grandArrears,
+      'Previous Due': grandArrears,
+      'Due Month': '',
       'Total': grandTotalDue,
       'Paid Amount': grandPaid,
       'Left Amount ': grandBalance,
@@ -222,9 +239,11 @@ export const exportComprehensiveExcelLedger = ({
     { wch: 12 }, // Curr Meter
     { wch: 12 }, // Units Used
     { wch: 12 }, // El. Bill
-    { wch: 12 }, // Ment+rent
+    { wch: 12 }, // Rent
+    { wch: 12 }, // Maintenance
     { wch: 14 }, // Fine/R.Cost
-    { wch: 12 }, // Last Due
+    { wch: 14 }, // Previous Due
+    { wch: 14 }, // Due Month
     { wch: 12 }, // Total
     { wch: 14 }, // Paid Amount
     { wch: 14 }, // Left Amount 

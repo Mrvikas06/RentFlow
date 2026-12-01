@@ -99,8 +99,10 @@ export interface Invoice {
   electricityAmount: number; // unitsConsumed * ratePerUnit
   
   // Additional Ledger components matching property management sheet
+  maintenanceAmount?: number;
   otherCharges?: number;
   previousBalance?: number; // arrears / carried-forward dues
+  previousDueMonth?: string; // e.g. '2026-10' or 'OCTOBER'
   paymentDate?: string;
   paymentMode?: string;
 
