@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import {
   PropertyOwner,
   Building,
@@ -236,9 +236,14 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [selectedTenantForDrawer, setSelectedTenantForDrawer] = useState<Tenant | null>(null);
+  const isHydratedRef = useRef(
+    typeof window === 'undefined' || typeof (window as any).rentflowStorage?.readData !== 'function'
+  );
 
   // Dual-Storage Synchronization: LocalStorage + Local PC AppData Disk File
   useEffect(() => {
+    if (!isHydratedRef.current) return;
+
     // 1. Web LocalStorage backup
     try {
       localStorage.setItem(STORAGE_KEY + '_owners', JSON.stringify(owners));
@@ -283,16 +288,18 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return;
         }
 
-        if (diskData && Array.isArray(diskData.rooms) && diskData.rooms.length > 0) {
-          if (Array.isArray(diskData.owners) && diskData.owners.length > 0) setOwners(diskData.owners);
-          if (Array.isArray(diskData.buildings) && diskData.buildings.length > 0) setBuildings(diskData.buildings);
-          setRooms(diskData.rooms);
-          if (Array.isArray(diskData.tenants) && diskData.tenants.length > 0) setTenants(diskData.tenants);
-          if (Array.isArray(diskData.invoices) && diskData.invoices.length > 0) setInvoices(diskData.invoices);
-          if (Array.isArray(diskData.payments) && diskData.payments.length > 0) setPayments(diskData.payments);
-          if (diskData.userSettings && typeof diskData.userSettings === 'object') setUserSettings((prev) => ({ ...prev, ...diskData.userSettings }));
+        if (diskData && typeof diskData === 'object') {
+          if (Array.isArray(diskData.owners)) setOwners(diskData.owners);
+          if (Array.isArray(diskData.buildings)) setBuildings(diskData.buildings);
+          if (Array.isArray(diskData.rooms)) setRooms(diskData.rooms);
+          if (Array.isArray(diskData.tenants)) setTenants(diskData.tenants);
+          if (Array.isArray(diskData.invoices)) setInvoices(diskData.invoices);
+          if (Array.isArray(diskData.payments)) setPayments(diskData.payments);
+          if (diskData.userSettings && typeof diskData.userSettings === 'object') {
+            setUserSettings((prev) => ({ ...prev, ...diskData.userSettings }));
+          }
         } else {
-          // Initialize fresh storage with authentic 2026 ledger data
+          // Initialize fresh storage
           const fresh = generateInitialData();
           setOwners(initialOwners);
           setBuildings(initialBuildings);
@@ -301,7 +308,11 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setInvoices(fresh.invoices);
           setPayments(fresh.payments);
         }
-      }).catch((e: any) => console.warn('Could not read from desktop storage:', e));
+      })
+      .catch((e: any) => console.warn('Could not read from desktop storage:', e))
+      .finally(() => {
+        isHydratedRef.current = true;
+      });
     }
   }, []);
 
