@@ -755,7 +755,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       roomId: primaryRoom ? primaryRoom.id : '',
       buildingId: primaryRoom ? primaryRoom.buildingId : tenant.buildingId,
       accountNumber: primaryRoom?.meterNumber || tenant.accountNumber,
-      status: uniqueRoomIds.length > 0 ? 'active' : 'vacant',
+      status: uniqueRoomIds.length > 0 ? 'active' : tenant.status,
     };
 
     setTenants((prev) =>
