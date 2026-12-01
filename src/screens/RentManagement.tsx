@@ -239,6 +239,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
 
       return {
         id: `draft_${t.id}`,
+        maintenanceAmount: 0,
         accountNumber: t.accountNumber || room?.meterNumber || '314000000',
         roomNumber: room?.number || '—',
         tenantId: t.id,
