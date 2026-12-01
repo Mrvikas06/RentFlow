@@ -38,6 +38,7 @@ export const RentManagement: React.FC<RentManagementProps> = ({
     selectedMonth,
     setSelectedMonth,
     updateRoomRent,
+    updateInvoiceMaintenance,
     showToast,
     userSettings,
   } = useRentFlow();
@@ -46,6 +47,12 @@ export const RentManagement: React.FC<RentManagementProps> = ({
     roomId: string;
     roomNumber: string;
     currentRent: number;
+  } | null>(null);
+  const [editingMaintenanceItem, setEditingMaintenanceItem] = useState<{
+    id: string;
+    tenantName: string;
+    roomNumber: string;
+    amount: number;
   } | null>(null);
   const [newRentAmount, setNewRentAmount] = useState<number>(0);
   const [effectiveDate, setEffectiveDate] = useState<string>(
@@ -545,7 +552,21 @@ export const RentManagement: React.FC<RentManagementProps> = ({
                     ₹{item.rentAmount.toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-medium text-neutral-300">
-                    ₹{item.maintenanceAmount.toLocaleString('en-IN')}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingMaintenanceItem({
+                          id: item.id,
+                          tenantName: item.tenantName,
+                          roomNumber: item.roomNumber,
+                          amount: item.maintenanceAmount,
+                        })
+                      }
+                      className="hover:text-white hover:underline decoration-dotted underline-offset-4 cursor-pointer"
+                      title="Click to add or change maintenance"
+                    >
+                      ₹{item.maintenanceAmount.toLocaleString('en-IN')}
+                    </button>
                   </td>
                   <td className="py-3 px-2 text-right font-mono text-neutral-500">
                     ₹{item.other.toLocaleString('en-IN')}
@@ -728,6 +749,62 @@ export const RentManagement: React.FC<RentManagementProps> = ({
           </form>
         </Modal>
       )}
+
+      {/* Update Maintenance Modal */}
+      <Modal
+        isOpen={!!editingMaintenanceItem}
+        onClose={() => setEditingMaintenanceItem(null)}
+        title={`Maintenance — Unit ${editingMaintenanceItem?.roomNumber || ''}`}
+        subtitle={`Add or update maintenance charge for ${editingMaintenanceItem?.tenantName || ''}`}
+        maxWidth="sm"
+      >
+        {editingMaintenanceItem && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateInvoiceMaintenance(editingMaintenanceItem.id, editingMaintenanceItem.amount);
+              setEditingMaintenanceItem(null);
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-neutral-300 uppercase mb-1">
+                Maintenance Amount (₹) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="50"
+                value={editingMaintenanceItem.amount}
+                onChange={(e) =>
+                  setEditingMaintenanceItem({
+                    ...editingMaintenanceItem,
+                    amount: Number(e.target.value),
+                  })
+                }
+                className="w-full px-3 py-2 text-sm bg-[#201d22] border border-[#2e2a32] rounded-xl focus:border-[#830000] outline-none font-bold text-white"
+                required
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#28252a]">
+              <button
+                type="button"
+                onClick={() => setEditingMaintenanceItem(null)}
+                className="px-4 py-2 text-sm font-medium text-neutral-400 hover:text-white hover:bg-[#201d22] rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold text-white bg-[#830000] hover:bg-[#9e0303] rounded-xl transition-colors"
+              >
+                Save Maintenance
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Official Receipt Voucher Modal */}
       {viewingReceipt && (
