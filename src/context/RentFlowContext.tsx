@@ -55,6 +55,7 @@ interface RentFlowContextType {
   deleteTenant: (tenantId: string) => void;
   vacateTenant: (tenantId: string) => void;
   assignTenantToRoom: (tenantId: string, roomId: string) => void;
+  assignTenantToRooms: (tenantId: string, roomIds: string[]) => void;
   unassignTenantFromRoom: (tenantId: string) => void;
   addTenantDocument: (tenantId: string, doc: Omit<TenantDocument, 'id' | 'uploadDate'>) => void;
   removeTenantDocument: (tenantId: string, docId: string) => void;
@@ -716,6 +717,70 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
+  const assignTenantToRooms = (tenantId: string, targetRoomIds: string[]) => {
+    const tenant = tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      showToast('Invalid tenant selection', 'error');
+      return;
+    }
+
+    const uniqueRoomIds = Array.from(new Set(targetRoomIds));
+    const targetSet = new Set(uniqueRoomIds);
+    const primaryRoom = rooms.find((r) => r.id === uniqueRoomIds[0]);
+
+    // 1. Update rooms: occupy selected rooms, vacate rooms previously held by this tenant that are unselected
+    setRooms((prev) =>
+      prev.map((r) => {
+        if (targetSet.has(r.id)) {
+          return {
+            ...r,
+            status: 'occupied',
+            currentTenantId: tenantId,
+          };
+        }
+        if (r.currentTenantId === tenantId) {
+          return {
+            ...r,
+            status: 'vacant',
+            currentTenantId: undefined,
+          };
+        }
+        return r;
+      })
+    );
+
+    // 2. Update tenant & clear roomId from any displaced occupants who no longer hold any room
+    const updatedTenant: Tenant = {
+      ...tenant,
+      roomId: primaryRoom ? primaryRoom.id : '',
+      buildingId: primaryRoom ? primaryRoom.buildingId : tenant.buildingId,
+      accountNumber: primaryRoom?.meterNumber || tenant.accountNumber,
+      status: uniqueRoomIds.length > 0 ? 'active' : 'vacant',
+    };
+
+    setTenants((prev) =>
+      prev.map((t) => {
+        if (t.id === tenantId) return updatedTenant;
+        if (t.roomId && targetSet.has(t.roomId)) {
+          return { ...t, roomId: '' };
+        }
+        return t;
+      })
+    );
+
+    if (selectedTenantForDrawer && selectedTenantForDrawer.id === tenantId) {
+      setSelectedTenantForDrawer(updatedTenant);
+    }
+
+    showToast(
+      uniqueRoomIds.length > 0
+        ? `Assigned ${uniqueRoomIds.length} unit(s) to "${tenant.name}"`
+        : `Unassigned all units from "${tenant.name}"`,
+      'success',
+      'Units Updated'
+    );
+  };
+
   const unassignTenantFromRoom = (tenantId: string) => {
     const tenant = tenants.find((t) => t.id === tenantId);
     if (!tenant) return;
@@ -1274,6 +1339,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteTenant,
         vacateTenant,
         assignTenantToRoom,
+        assignTenantToRooms,
         unassignTenantFromRoom,
         addTenantDocument,
         removeTenantDocument,

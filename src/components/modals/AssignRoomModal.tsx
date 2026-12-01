@@ -23,42 +23,56 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
     tenants,
     rooms,
     buildings,
-    assignTenantToRoom,
+    assignTenantToRooms,
     unassignTenantFromRoom,
   } = useRentFlow();
 
   const [selectedTenantId, setSelectedTenantId] = useState<string>('');
-  const [selectedRoomId, setSelectedRoomId] = useState<string>('');
+  const [selectedRoomIds, setSelectedRoomIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (initialTenantId) {
       setSelectedTenantId(initialTenantId);
+      const assigned = rooms.filter((r) => r.currentTenantId === initialTenantId).map((r) => r.id);
       const t = tenants.find((item) => item.id === initialTenantId);
-      setSelectedRoomId(t?.roomId || '');
+      setSelectedRoomIds(assigned.length > 0 ? assigned : t?.roomId ? [t.roomId] : []);
     } else if (initialRoomId) {
-      setSelectedRoomId(initialRoomId);
       const r = rooms.find((item) => item.id === initialRoomId);
-      setSelectedTenantId(r?.currentTenantId || '');
+      const tid = r?.currentTenantId || '';
+      setSelectedTenantId(tid);
+      if (tid) {
+        const assigned = rooms.filter((rm) => rm.currentTenantId === tid).map((rm) => rm.id);
+        setSelectedRoomIds(assigned.length > 0 ? assigned : [initialRoomId]);
+      } else {
+        setSelectedRoomIds([initialRoomId]);
+      }
     } else {
-      setSelectedTenantId(tenants[0]?.id || '');
-      setSelectedRoomId(rooms[0]?.id || '');
+      const firstTid = tenants[0]?.id || '';
+      setSelectedTenantId(firstTid);
+      const assigned = rooms.filter((r) => r.currentTenantId === firstTid).map((r) => r.id);
+      setSelectedRoomIds(assigned);
     }
   }, [initialTenantId, initialRoomId, isOpen, tenants, rooms]);
 
   if (!isOpen) return null;
 
   const currentTenant = tenants.find((t) => t.id === selectedTenantId);
-  const currentRoom = rooms.find((r) => r.id === selectedRoomId);
-  const currentAssignedRoom = rooms.find((r) => r.id === currentTenant?.roomId);
-  const roomOccupant = currentRoom?.currentTenantId
-    ? tenants.find((t) => t.id === currentRoom.currentTenantId)
-    : null;
+  const currentAssignedRooms = rooms.filter((r) => r.currentTenantId === selectedTenantId);
+  const occupiedSelectedRooms = rooms.filter(
+    (r) => selectedRoomIds.includes(r.id) && r.currentTenantId && r.currentTenantId !== selectedTenantId
+  );
+
+  const toggleRoomSelection = (roomId: string) => {
+    setSelectedRoomIds((prev) =>
+      prev.includes(roomId) ? prev.filter((id) => id !== roomId) : [...prev, roomId]
+    );
+  };
 
   const handleConfirmAssignment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTenantId || !selectedRoomId) return;
+    if (!selectedTenantId || selectedRoomIds.length === 0) return;
 
-    assignTenantToRoom(selectedTenantId, selectedRoomId);
+    assignTenantToRooms(selectedTenantId, selectedRoomIds);
     onClose();
   };
 
@@ -88,10 +102,9 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
             onChange={(e) => {
               const newTid = e.target.value;
               setSelectedTenantId(newTid);
+              const assigned = rooms.filter((r) => r.currentTenantId === newTid).map((r) => r.id);
               const foundTenant = tenants.find((t) => t.id === newTid);
-              if (foundTenant && foundTenant.roomId) {
-                setSelectedRoomId(foundTenant.roomId);
-              }
+              setSelectedRoomIds(assigned.length > 0 ? assigned : foundTenant?.roomId ? [foundTenant.roomId] : []);
             }}
             className="w-full bg-[#201d22] border border-[#2e2a31] text-white rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-red-600 transition"
           >
@@ -116,8 +129,8 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
               <span className="text-neutral-400">Current Status:</span>{' '}
               <span className="font-semibold text-white">{currentTenant.name}</span>
               <div className="text-[11px] text-neutral-500 mt-0.5">
-                {currentAssignedRoom
-                  ? `Assigned to Unit ${currentAssignedRoom.number} (${currentAssignedRoom.type})`
+                {currentAssignedRooms.length > 0
+                  ? `Assigned to ${currentAssignedRooms.map((r) => `Unit ${r.number}`).join(', ')}`
                   : 'Currently has NO unit assigned'}
               </div>
             </div>
@@ -137,21 +150,25 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
 
         {/* Target Room / Unit Selection */}
         <div>
-          <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <DoorOpen className="w-3.5 h-3.5 text-red-500" />
-            <span>Target Room / Unit *</span>
+          <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+            <span className="flex items-center gap-1.5">
+              <DoorOpen className="w-3.5 h-3.5 text-red-500" />
+              <span>Target Room / Unit (Select 1 or many) *</span>
+            </span>
+            <span className="text-[11px] text-neutral-400 normal-case font-normal">
+              {selectedRoomIds.length} selected
+            </span>
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto p-1 border border-[#2e2a31] rounded-xl bg-[#141216]">
             {rooms.map((r) => {
-              const isSelected = r.id === selectedRoomId;
+              const isSelected = selectedRoomIds.includes(r.id);
               const isVacant = r.status === 'vacant';
               const occupant = tenants.find((t) => t.id === r.currentTenantId);
-              const b = buildings.find((build) => build.id === r.buildingId);
 
               return (
                 <div
                   key={r.id}
-                  onClick={() => setSelectedRoomId(r.id)}
+                  onClick={() => toggleRoomSelection(r.id)}
                   className={`p-2.5 rounded-lg border text-xs cursor-pointer transition flex flex-col justify-between ${
                     isSelected
                       ? 'bg-red-950/30 border-red-600 text-white shadow-xs ring-1 ring-red-500/50'
@@ -191,14 +208,14 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
           </div>
         </div>
 
-        {/* Warning if reassigning occupied room */}
-        {roomOccupant && roomOccupant.id !== selectedTenantId && (
+        {/* Warning if reassigning occupied room(s) */}
+        {occupiedSelectedRooms.length > 0 && (
           <div className="p-3 bg-amber-950/40 rounded-xl border border-amber-800/40 text-xs text-amber-300 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold">Notice: Room is currently occupied</p>
+              <p className="font-semibold">Notice: Selected unit(s) currently occupied</p>
               <p className="text-[11px] text-amber-400/90 mt-0.5">
-                Unit {currentRoom?.number} is currently allocated to <strong>{roomOccupant.name}</strong>. Assigning this unit to {currentTenant?.name} will transfer occupancy.
+                {occupiedSelectedRooms.map((r) => `Unit ${r.number}`).join(', ')} will be transferred to {currentTenant?.name}.
               </p>
             </div>
           </div>
@@ -215,11 +232,11 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!selectedTenantId || !selectedRoomId}
+            disabled={!selectedTenantId || selectedRoomIds.length === 0}
             className="px-5 py-2 text-xs font-semibold text-white bg-[#830000] hover:bg-[#9e0303] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center gap-2 shadow-xs transition"
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
-            <span>Confirm Unit Allocation</span>
+            <span>Confirm Unit Allocation ({selectedRoomIds.length})</span>
           </button>
         </div>
       </form>
