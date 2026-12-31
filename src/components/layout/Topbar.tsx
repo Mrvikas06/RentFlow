@@ -12,6 +12,9 @@ import {
   User,
   ExternalLink,
   X,
+  Save,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 
@@ -40,6 +43,10 @@ export const Topbar: React.FC<TopbarProps> = ({
     setSelectedTenantForDrawer,
     setActiveScreen,
     userSettings,
+    saveStatus,
+    lastSavedAt,
+    saveNow,
+    dbPath,
   } = useRentFlow();
 
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -258,6 +265,34 @@ export const Topbar: React.FC<TopbarProps> = ({
             ))}
           </select>
         </div>
+
+        {/* Action Button: Save Status / Manual Save */}
+        <button
+          onClick={() => void saveNow()}
+          title={
+            lastSavedAt
+              ? `Click to save now • Last saved: ${new Date(lastSavedAt).toLocaleString()} • ${dbPath || 'Local Storage'}`
+              : 'Click to save all data locally'
+          }
+          className={`flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 ${
+            saveStatus === 'error'
+              ? 'bg-rose-950/60 border-rose-800/60 text-rose-300 hover:bg-rose-950'
+              : saveStatus === 'saving'
+              ? 'bg-amber-950/40 border-amber-800/50 text-amber-300'
+              : 'bg-emerald-950/40 border-emerald-800/50 text-emerald-300 hover:bg-emerald-950/70'
+          }`}
+        >
+          {saveStatus === 'saving' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : saveStatus === 'error' ? (
+            <AlertCircle className="w-3.5 h-3.5" />
+          ) : (
+            <Save className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden md:inline">
+            {saveStatus === 'saving' ? 'Saving...' : saveStatus === 'error' ? 'Retry Save' : 'Saved'}
+          </span>
+        </button>
 
         {/* Action Button: Record Payment */}
         <button

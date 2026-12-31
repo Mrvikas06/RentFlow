@@ -6,11 +6,15 @@ import {
   Shield,
   RotateCcw,
   Download,
+  Upload,
+  Save,
   Database,
   Building,
   Bell,
   CheckCircle,
   ShieldCheck,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 export const Settings: React.FC = () => {
@@ -27,6 +31,13 @@ export const Settings: React.FC = () => {
     owners,
     userSettings,
     updateUserSettings,
+    isDesktopApp,
+    saveStatus,
+    lastSavedAt,
+    dbPath,
+    saveNow,
+    exportBackup,
+    restoreBackup,
   } = useRentFlow();
 
   const [adminName, setAdminName] = useState(userSettings.adminName);
@@ -62,26 +73,11 @@ export const Settings: React.FC = () => {
   };
 
   const handleDownloadBackup = () => {
-    const backupData = {
-      timestamp: new Date().toISOString(),
-      version: '1.0.0',
-      owners,
-      buildings,
-      rooms,
-      tenants,
-      invoices,
-      payments,
-    };
+    void exportBackup();
+  };
 
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backupData, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', `rentflow_full_backup_${Date.now()}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    document.body.removeChild(downloadAnchor);
-
-    showToast('Complete JSON database backup generated & downloaded', 'success');
+  const handleRestoreClick = () => {
+    void restoreBackup();
   };
 
   return (
@@ -219,17 +215,73 @@ export const Settings: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-emerald-950/40 border border-emerald-800/40 rounded-xl p-4 mb-5 text-xs text-emerald-300 space-y-1">
-          <div className="font-bold flex items-center gap-1.5 text-emerald-400">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Secure On-Device Storage Active</span>
+        <div className="bg-emerald-950/40 border border-emerald-800/40 rounded-xl p-4 mb-5 text-xs text-emerald-300 space-y-2">
+          <div className="font-bold flex items-center justify-between gap-2 text-emerald-400">
+            <div className="flex items-center gap-1.5">
+              {saveStatus === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-rose-400" />
+              ) : saveStatus === 'saving' ? (
+                <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              )}
+              <span className={!isDesktopApp || saveStatus === 'error' ? 'text-rose-400' : saveStatus === 'saving' ? 'text-amber-400' : 'text-emerald-400'}>
+                {!isDesktopApp
+                  ? 'Desktop App Required — Local Disk Not Connected'
+                  : saveStatus === 'saving'
+                  ? 'Saving Changes Locally...'
+                  : saveStatus === 'error'
+                  ? 'Local Save Error — Export Backup Now'
+                  : 'Secure On-Device Desktop Storage Active'}
+              </span>
+            </div>
+            {lastSavedAt && (
+              <span className="text-[11px] font-normal text-neutral-400">
+                Last saved: {new Date(lastSavedAt).toLocaleString()}
+              </span>
+            )}
           </div>
           <p className="text-neutral-300">
-            Your data is saved directly on your local computer's physical drive inside <code className="bg-[#201d22] border border-emerald-800/40 px-1 py-0.5 rounded text-emerald-300 font-mono text-[11px]">%APPDATA%\RentFlow\rentflow_enterprise_db.json</code>. No data is ever uploaded to any third-party server or cloud provider.
+            RentFlow runs exclusively as a desktop application. Your data is saved atomically with a rolling backup (<code className="text-emerald-300 font-mono text-[11px]">.bak</code>) directly on your PC inside{' '}
+            <code className="bg-[#201d22] border border-emerald-800/40 px-1.5 py-0.5 rounded text-emerald-300 font-mono text-[11px] break-all">
+              {dbPath || '%APPDATA%\\RentFlow\\rentflow_enterprise_db.json'}
+            </code>
+            . Changes are flushed synchronously when you close the app. No browser storage or cloud server is used.
           </p>
+          <div className="flex flex-wrap gap-3 pt-1 text-[11px] text-neutral-300">
+            <span><strong className="text-white">{buildings.length}</strong> Buildings</span>
+            <span><strong className="text-white">{rooms.length}</strong> Rooms</span>
+            <span><strong className="text-white">{tenants.length}</strong> Tenants</span>
+            <span><strong className="text-white">{invoices.length}</strong> Invoices</span>
+            <span><strong className="text-white">{payments.length}</strong> Payments</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => void saveNow()}
+            className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition-colors"
+          >
+            <Save className="w-4 h-4" />
+            <span>Save All Data Now</span>
+          </button>
+
+          <button
+            onClick={handleDownloadBackup}
+            className="flex items-center gap-2 bg-[#252228] hover:bg-[#2d2930] text-white border border-[#38343c] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition-colors"
+          >
+            <Download className="w-4 h-4 text-red-400" />
+            <span>Export Backup (.JSON)</span>
+          </button>
+
+          <button
+            onClick={() => void handleRestoreClick()}
+            className="flex items-center gap-2 bg-[#252228] hover:bg-[#2d2930] text-white border border-[#38343c] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition-colors"
+          >
+            <Upload className="w-4 h-4 text-amber-400" />
+            <span>Restore Backup (.JSON)</span>
+          </button>
+
           <button
             onClick={() => {
               if (window.confirm('⚠️ ARE YOU SURE YOU WANT TO WIPE ALL LOCAL DATA?\n\nThis will completely clear all rooms, tenants, electricity meter logs, and invoices from your PC disk. Your settings will be retained, but all tenant and financial records will be wiped to 0.')) {
@@ -239,15 +291,7 @@ export const Settings: React.FC = () => {
             className="flex items-center gap-2 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border border-rose-800/50 px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Wipe / Clear Local Database (0 Data)</span>
-          </button>
-
-          <button
-            onClick={handleDownloadBackup}
-            className="flex items-center gap-2 bg-[#252228] hover:bg-[#2d2930] text-white border border-[#38343c] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition-colors"
-          >
-            <Download className="w-4 h-4 text-red-400" />
-            <span>Export Database Backup (.JSON)</span>
+            <span>Wipe Local Database (0 Data)</span>
           </button>
         </div>
       </div>

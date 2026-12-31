@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   PropertyOwner,
   Building,
@@ -89,6 +89,15 @@ interface RentFlowContextType {
   wipeAllData: () => void;
   restoreOfficial2026Ledger: () => void;
 
+  // Persistence & Backup Controls (Desktop-Only Electron Disk Storage)
+  isDesktopApp: boolean;
+  saveStatus: 'saved' | 'saving' | 'error';
+  lastSavedAt: string | null;
+  dbPath: string | null;
+  saveNow: () => Promise<boolean>;
+  exportBackup: () => Promise<void>;
+  restoreBackup: () => Promise<boolean>;
+
   userSettings: UserProfileSettings;
   updateUserSettings: (settings: Partial<UserProfileSettings>) => void;
 
@@ -120,119 +129,38 @@ interface RentFlowContextType {
   setSelectedTenantForDrawer: (t: Tenant | null) => void;
 }
 
-const STORAGE_KEY = 'rentflow_real_data_v1';
+const DEFAULT_SETTINGS: UserProfileSettings = {
+  adminName: 'Vikas',
+  adminEmail: 'vikas@rentflow.local',
+  adminPhone: '+91 98765 43210',
+  orgName: 'Vikas Property & Asset Management',
+  currency: 'INR (₹)',
+  billingCycleDay: 1,
+  dueGraceDays: 7,
+};
+
+const getElectronStorage = () => {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as any).rentflowStorage;
+  if (bridge && typeof bridge.readData === 'function' && typeof bridge.writeData === 'function') {
+    return bridge;
+  }
+  return null;
+};
 
 const RentFlowContext = createContext<RentFlowContextType | undefined>(undefined);
 
 export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Load saved state or initial mock
-  const [owners, setOwners] = useState<PropertyOwner[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY + '_owners');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return initialOwners;
-  });
+  const isDesktopApp = Boolean(getElectronStorage());
 
-  const [buildings, setBuildings] = useState<Building[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY + '_buildings');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return initialBuildings;
-  });
-
-  const isWiped = typeof window !== 'undefined' && localStorage.getItem('rentflow_is_wiped') === 'true';
-
-  const [rooms, setRooms] = useState<Room[]>(() => {
-    if (isWiped) return [];
-    const saved = localStorage.getItem(STORAGE_KEY + '_rooms');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    const initial = generateInitialData();
-    return initial.rooms;
-  });
-
-  const [tenants, setTenants] = useState<Tenant[]>(() => {
-    if (isWiped) return [];
-    const saved = localStorage.getItem(STORAGE_KEY + '_tenants');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    const initial = generateInitialData();
-    return initial.tenants;
-  });
-
-  const [invoices, setInvoices] = useState<Invoice[]>(() => {
-    if (isWiped) return [];
-    const saved = localStorage.getItem(STORAGE_KEY + '_invoices');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    const initial = generateInitialData();
-    return initial.invoices;
-  });
-
-  const [payments, setPayments] = useState<PaymentTransaction[]>(() => {
-    if (isWiped) return [];
-    const saved = localStorage.getItem(STORAGE_KEY + '_payments');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    const initial = generateInitialData();
-    return initial.payments;
-  });
-
-  const [userSettings, setUserSettings] = useState<UserProfileSettings>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY + '_settings');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return {
-      adminName: 'Vikas',
-      adminEmail: 'vikas@rentflow.local',
-      adminPhone: '+91 98765 43210',
-      orgName: 'Vikas Property & Asset Management',
-      currency: 'INR (₹)',
-      billingCycleDay: 1,
-      dueGraceDays: 7,
-    };
-  });
+  // Desktop-only state: hydrated exclusively from Electron local disk JSON file
+  const [owners, setOwners] = useState<PropertyOwner[]>([]);
+  const [buildings, setBuildings] = useState<Building[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [payments, setPayments] = useState<PaymentTransaction[]>([]);
+  const [userSettings, setUserSettings] = useState<UserProfileSettings>(DEFAULT_SETTINGS);
 
   const getCurrentMonthStr = () => {
     const now = new Date();
@@ -248,84 +176,204 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [selectedTenantForDrawer, setSelectedTenantForDrawer] = useState<Tenant | null>(null);
-  const isHydratedRef = useRef(
-    typeof window === 'undefined' || typeof (window as any).rentflowStorage?.readData !== 'function'
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>(
+    isDesktopApp ? 'saving' : 'error'
   );
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [dbPath, setDbPath] = useState<string | null>(null);
 
-  // Dual-Storage Synchronization: LocalStorage + Local PC AppData Disk File
-  useEffect(() => {
-    if (!isHydratedRef.current) return;
+  const isHydratedRef = useRef(false);
+  const isWipedRef = useRef(false);
+  const latestSnapshotRef = useRef<any>(null);
 
-    // 1. Web LocalStorage backup
-    try {
-      localStorage.setItem(STORAGE_KEY + '_owners', JSON.stringify(owners));
-      localStorage.setItem(STORAGE_KEY + '_buildings', JSON.stringify(buildings));
-      localStorage.setItem(STORAGE_KEY + '_rooms', JSON.stringify(rooms));
-      localStorage.setItem(STORAGE_KEY + '_tenants', JSON.stringify(tenants));
-      localStorage.setItem(STORAGE_KEY + '_invoices', JSON.stringify(invoices));
-      localStorage.setItem(STORAGE_KEY + '_payments', JSON.stringify(payments));
-      localStorage.setItem(STORAGE_KEY + '_settings', JSON.stringify(userSettings));
-    } catch (e) {
-      console.error('Failed to persist state to localStorage:', e);
+  const clearWipedFlag = useCallback(() => {
+    isWipedRef.current = false;
+  }, []);
+
+  const buildSnapshot = useCallback(() => {
+    const hasRecords =
+      rooms.length > 0 || tenants.length > 0 || invoices.length > 0 || payments.length > 0;
+    if (hasRecords) {
+      isWipedRef.current = false;
     }
-
-    // 2. Local PC File System Atomic Disk Sync (when running in Desktop app)
-    const bridge = (window as any).rentflowStorage;
-    if (bridge && typeof bridge.writeData === 'function') {
-      const isExplicitlyWiped = localStorage.getItem('rentflow_is_wiped') === 'true';
-      bridge.writeData({
-        owners,
-        buildings,
-        rooms,
-        tenants,
-        invoices,
-        payments,
-        userSettings,
-        isWiped: isExplicitlyWiped,
-        lastUpdated: new Date().toISOString(),
-      });
-    }
+    return {
+      owners,
+      buildings,
+      rooms,
+      tenants,
+      invoices,
+      payments,
+      userSettings,
+      isWiped: !hasRecords && isWipedRef.current,
+      lastUpdated: new Date().toISOString(),
+    };
   }, [owners, buildings, rooms, tenants, invoices, payments, userSettings]);
 
-  // Initial load from Local PC Disk File if running inside Electron
+  const persistSnapshot = useCallback(async (snapshot: any) => {
+    const bridge = getElectronStorage();
+    if (!bridge) {
+      setSaveStatus('error');
+      return false;
+    }
+    setSaveStatus('saving');
+    try {
+      const res = await bridge.writeData(snapshot);
+      if (res?.success !== false) {
+        setSaveStatus('saved');
+        setLastSavedAt(res?.savedAt || snapshot.lastUpdated);
+        return true;
+      }
+      setSaveStatus('error');
+      return false;
+    } catch (err) {
+      console.error('Failed to persist state to local disk:', err);
+      setSaveStatus('error');
+      return false;
+    }
+  }, []);
+
+  // Keep latest snapshot ref in sync & auto-save directly to Electron disk file
   useEffect(() => {
-    const bridge = (window as any).rentflowStorage;
-    if (bridge && typeof bridge.readData === 'function') {
-      bridge.readData().then((diskData: any) => {
-        if (localStorage.getItem('rentflow_is_wiped') === 'true' || diskData?.isWiped === true) {
+    const snapshot = buildSnapshot();
+    latestSnapshotRef.current = snapshot;
+    if (!isHydratedRef.current) return;
+    void persistSnapshot(snapshot);
+  }, [buildSnapshot, persistSnapshot]);
+
+  // Synchronous flush on window close so no recent changes are ever dropped
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      const snapshot = latestSnapshotRef.current;
+      if (!snapshot || !isHydratedRef.current) return;
+      const bridge = getElectronStorage();
+      if (bridge && typeof bridge.writeDataSync === 'function') {
+        try {
+          bridge.writeDataSync(snapshot);
+        } catch (e) {
+          console.error('Failed to flush database on window close:', e);
+        }
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  // Initial load exclusively from Electron Local Disk File
+  useEffect(() => {
+    const bridge = getElectronStorage();
+    if (!bridge) {
+      setSaveStatus('error');
+      return;
+    }
+
+    if (typeof bridge.getDbPath === 'function') {
+      bridge
+        .getDbPath()
+        .then((p: string) => {
+          if (p) setDbPath(p);
+        })
+        .catch(() => {});
+    }
+
+    bridge
+      .readData()
+      .then((diskData: any) => {
+        const diskHasRecords =
+          diskData &&
+          typeof diskData === 'object' &&
+          ((Array.isArray(diskData.rooms) && diskData.rooms.length > 0) ||
+            (Array.isArray(diskData.tenants) && diskData.tenants.length > 0) ||
+            (Array.isArray(diskData.invoices) && diskData.invoices.length > 0) ||
+            (Array.isArray(diskData.payments) && diskData.payments.length > 0));
+
+        if (diskHasRecords) {
+          isWipedRef.current = false;
+          setOwners(Array.isArray(diskData.owners) ? diskData.owners : initialOwners);
+          setBuildings(Array.isArray(diskData.buildings) ? diskData.buildings : initialBuildings);
+          setRooms(Array.isArray(diskData.rooms) ? diskData.rooms : []);
+          setTenants(Array.isArray(diskData.tenants) ? diskData.tenants : []);
+          setInvoices(Array.isArray(diskData.invoices) ? diskData.invoices : []);
+          setPayments(Array.isArray(diskData.payments) ? diskData.payments : []);
+          setUserSettings(
+            diskData.userSettings && typeof diskData.userSettings === 'object'
+              ? { ...DEFAULT_SETTINGS, ...diskData.userSettings }
+              : DEFAULT_SETTINGS
+          );
+          if (diskData.lastUpdated) setLastSavedAt(diskData.lastUpdated);
+          setSaveStatus('saved');
+          return;
+        }
+
+        if (diskData?.isWiped === true) {
+          isWipedRef.current = true;
+          setOwners(Array.isArray(diskData.owners) ? diskData.owners : initialOwners);
+          setBuildings(Array.isArray(diskData.buildings) ? diskData.buildings : initialBuildings);
           setRooms([]);
           setTenants([]);
           setInvoices([]);
           setPayments([]);
+          setUserSettings(
+            diskData.userSettings && typeof diskData.userSettings === 'object'
+              ? { ...DEFAULT_SETTINGS, ...diskData.userSettings }
+              : DEFAULT_SETTINGS
+          );
+          if (diskData.lastUpdated) setLastSavedAt(diskData.lastUpdated);
+          setSaveStatus('saved');
           return;
         }
 
         if (diskData && typeof diskData === 'object') {
-          if (Array.isArray(diskData.owners)) setOwners(diskData.owners);
-          if (Array.isArray(diskData.buildings)) setBuildings(diskData.buildings);
-          if (Array.isArray(diskData.rooms)) setRooms(diskData.rooms);
-          if (Array.isArray(diskData.tenants)) setTenants(diskData.tenants);
-          if (Array.isArray(diskData.invoices)) setInvoices(diskData.invoices);
-          if (Array.isArray(diskData.payments)) setPayments(diskData.payments);
-          if (diskData.userSettings && typeof diskData.userSettings === 'object') {
-            setUserSettings((prev) => ({ ...prev, ...diskData.userSettings }));
-          }
-        } else {
-          // Initialize fresh storage
-          const fresh = generateInitialData();
-          setOwners(initialOwners);
-          setBuildings(initialBuildings);
-          setRooms(fresh.rooms);
-          setTenants(fresh.tenants);
-          setInvoices(fresh.invoices);
-          setPayments(fresh.payments);
+          isWipedRef.current = false;
+          setOwners(Array.isArray(diskData.owners) ? diskData.owners : initialOwners);
+          setBuildings(Array.isArray(diskData.buildings) ? diskData.buildings : initialBuildings);
+          setRooms(Array.isArray(diskData.rooms) ? diskData.rooms : []);
+          setTenants(Array.isArray(diskData.tenants) ? diskData.tenants : []);
+          setInvoices(Array.isArray(diskData.invoices) ? diskData.invoices : []);
+          setPayments(Array.isArray(diskData.payments) ? diskData.payments : []);
+          setUserSettings(
+            diskData.userSettings && typeof diskData.userSettings === 'object'
+              ? { ...DEFAULT_SETTINGS, ...diskData.userSettings }
+              : DEFAULT_SETTINGS
+          );
+          if (diskData.lastUpdated) setLastSavedAt(diskData.lastUpdated);
+          setSaveStatus('saved');
+          return;
         }
+
+        // First-time desktop launch with no DB file yet: seed & persist to disk
+        isWipedRef.current = false;
+        const fresh = generateInitialData();
+        const seededSnapshot = {
+          owners: initialOwners,
+          buildings: initialBuildings,
+          rooms: fresh.rooms,
+          tenants: fresh.tenants,
+          invoices: fresh.invoices,
+          payments: fresh.payments,
+          userSettings: DEFAULT_SETTINGS,
+          isWiped: false,
+          lastUpdated: new Date().toISOString(),
+        };
+        setOwners(seededSnapshot.owners);
+        setBuildings(seededSnapshot.buildings);
+        setRooms(seededSnapshot.rooms);
+        setTenants(seededSnapshot.tenants);
+        setInvoices(seededSnapshot.invoices);
+        setPayments(seededSnapshot.payments);
+        setUserSettings(seededSnapshot.userSettings);
+        latestSnapshotRef.current = seededSnapshot;
       })
-      .catch((e: any) => console.warn('Could not read from desktop storage:', e))
+      .catch((e: any) => {
+        console.error('Could not read from desktop storage:', e);
+        setSaveStatus('error');
+      })
       .finally(() => {
         isHydratedRef.current = true;
+        if (latestSnapshotRef.current) {
+          void persistSnapshot(latestSnapshotRef.current);
+        }
       });
-    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Toast handler
@@ -343,6 +391,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Actions
   const addBuilding = (data: Omit<Building, 'id' | 'createdAt'>) => {
+    clearWipedFlag();
     const newId = `b-${Date.now()}`;
     const newBuilding: Building = {
       ...data,
@@ -407,6 +456,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addOwner = (data: Omit<PropertyOwner, 'id' | 'createdAt'>) => {
+    clearWipedFlag();
     const newId = `o-${Date.now()}`;
     const newOwner: PropertyOwner = {
       ...data,
@@ -433,6 +483,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addRoom = (roomData: Omit<Room, 'id'>) => {
+    clearWipedFlag();
     const newId = `room-${Date.now()}`;
     const units = Math.max(0, roomData.currReading - roomData.prevReading);
     const elecBill = Math.round(units * roomData.ratePerUnit);
@@ -465,6 +516,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const registerTenant = (data: Omit<Tenant, 'id'>) => {
+    clearWipedFlag();
     const newId = `T${String(tenants.length + 1).padStart(3, '0')}`;
     const newTenant: Tenant = { ...data, id: newId };
 
@@ -512,6 +564,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const importTenantsBatch = (tenantsData: Array<Omit<Tenant, 'id'>>) => {
+    clearWipedFlag();
     let importedCount = 0;
     const newTenantsList: Tenant[] = [];
     const newInvoicesList: Invoice[] = [];
@@ -876,6 +929,7 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     referenceNo?: string;
     notes?: string;
   }) => {
+    clearWipedFlag();
     const tenant = tenants.find((t) => t.id === p.tenantId);
     if (!tenant) {
       showToast('Tenant not found', 'error');
@@ -1165,66 +1219,146 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const wipeAllData = () => {
-    localStorage.setItem('rentflow_is_wiped', 'true');
-    localStorage.removeItem(STORAGE_KEY + '_rooms');
-    localStorage.removeItem(STORAGE_KEY + '_tenants');
-    localStorage.removeItem(STORAGE_KEY + '_invoices');
-    localStorage.removeItem(STORAGE_KEY + '_payments');
+    isWipedRef.current = true;
 
     setRooms([]);
     setTenants([]);
     setInvoices([]);
     setPayments([]);
 
-    const bridge = (window as any).rentflowStorage;
-    if (bridge && typeof bridge.writeData === 'function') {
-      bridge.writeData({
-        owners,
-        buildings,
-        rooms: [],
-        tenants: [],
-        invoices: [],
-        payments: [],
-        userSettings,
-        isWiped: true,
-        lastUpdated: new Date().toISOString(),
-      });
-    }
+    const wipedSnapshot = {
+      owners,
+      buildings,
+      rooms: [],
+      tenants: [],
+      invoices: [],
+      payments: [],
+      userSettings,
+      isWiped: true,
+      lastUpdated: new Date().toISOString(),
+    };
+    latestSnapshotRef.current = wipedSnapshot;
+    void persistSnapshot(wipedSnapshot);
 
-    showToast('Local database wiped clean. 0 active rooms, tenants, or bills.', 'info', 'Database Wiped');
+    showToast('Local desktop database wiped clean. 0 active rooms, tenants, or bills.', 'info', 'Database Wiped');
   };
 
   const restoreOfficial2026Ledger = () => {
-    localStorage.removeItem('rentflow_is_wiped');
+    isWipedRef.current = false;
     const fresh = generateInitialData();
-    setOwners(initialOwners);
-    setBuildings(initialBuildings);
-    setRooms(fresh.rooms);
-    setTenants(fresh.tenants);
-    setInvoices(fresh.invoices);
-    setPayments(fresh.payments);
+    const restoredSnapshot = {
+      owners: initialOwners,
+      buildings: initialBuildings,
+      rooms: fresh.rooms,
+      tenants: fresh.tenants,
+      invoices: fresh.invoices,
+      payments: fresh.payments,
+      userSettings,
+      isWiped: false,
+      lastUpdated: new Date().toISOString(),
+    };
+    setOwners(restoredSnapshot.owners);
+    setBuildings(restoredSnapshot.buildings);
+    setRooms(restoredSnapshot.rooms);
+    setTenants(restoredSnapshot.tenants);
+    setInvoices(restoredSnapshot.invoices);
+    setPayments(restoredSnapshot.payments);
     setSelectedBuildingId('all');
 
-    const bridge = (window as any).rentflowStorage;
-    if (bridge && typeof bridge.writeData === 'function') {
-      bridge.writeData({
-        owners: initialOwners,
-        buildings: initialBuildings,
-        rooms: fresh.rooms,
-        tenants: fresh.tenants,
-        invoices: fresh.invoices,
-        payments: fresh.payments,
-        userSettings,
-        isWiped: false,
-        lastUpdated: new Date().toISOString(),
-      });
-    }
+    latestSnapshotRef.current = restoredSnapshot;
+    void persistSnapshot(restoredSnapshot);
 
     showToast('Official 2026 Ledger restored with all rooms, tenants, and meter readings.', 'success', '2026 Ledger Restored');
   };
 
   const resetToDemoData = () => {
     wipeAllData();
+  };
+
+  const saveNow = async (): Promise<boolean> => {
+    const snapshot = buildSnapshot();
+    latestSnapshotRef.current = snapshot;
+    const ok = await persistSnapshot(snapshot);
+    if (ok) {
+      showToast('All data safely saved to your PC disk.', 'success', 'Saved Locally');
+    } else {
+      showToast('Desktop storage unavailable. Open RentFlow as the desktop app.', 'error', 'Save Failed');
+    }
+    return ok;
+  };
+
+  const exportBackup = async (): Promise<void> => {
+    const bridge = getElectronStorage();
+    if (!bridge || typeof bridge.backupDb !== 'function') {
+      showToast('Backup is only available in the RentFlow Desktop application.', 'error', 'Desktop Only');
+      return;
+    }
+
+    const snapshot = buildSnapshot();
+    latestSnapshotRef.current = snapshot;
+    await persistSnapshot(snapshot);
+
+    const res = await bridge.backupDb();
+    if (res?.success) {
+      showToast(`Database backup saved to ${res.path}`, 'success', 'Backup Created');
+    } else if (!res?.canceled) {
+      showToast(res?.error || 'Failed to create backup file.', 'error', 'Backup Failed');
+    }
+  };
+
+  const restoreBackup = async (): Promise<boolean> => {
+    try {
+      const bridge = getElectronStorage();
+      if (!bridge || typeof bridge.restoreDb !== 'function') {
+        showToast('Restore is only available in the RentFlow Desktop application.', 'error', 'Desktop Only');
+        return false;
+      }
+
+      const res = await bridge.restoreDb();
+      if (res?.canceled) return false;
+      if (!res?.success || !res.data) {
+        showToast(res?.error || 'Invalid backup file selected.', 'error', 'Restore Failed');
+        return false;
+      }
+
+      const data = res.data;
+      isWipedRef.current = false;
+      const restoredSnapshot = {
+        owners: Array.isArray(data.owners) ? data.owners : owners,
+        buildings: Array.isArray(data.buildings) ? data.buildings : buildings,
+        rooms: data.rooms,
+        tenants: data.tenants,
+        invoices: data.invoices,
+        payments: data.payments,
+        userSettings:
+          data.userSettings && typeof data.userSettings === 'object'
+            ? { ...userSettings, ...data.userSettings }
+            : userSettings,
+        isWiped: false,
+        lastUpdated: new Date().toISOString(),
+      };
+
+      setOwners(restoredSnapshot.owners);
+      setBuildings(restoredSnapshot.buildings);
+      setRooms(restoredSnapshot.rooms);
+      setTenants(restoredSnapshot.tenants);
+      setInvoices(restoredSnapshot.invoices);
+      setPayments(restoredSnapshot.payments);
+      setUserSettings(restoredSnapshot.userSettings);
+
+      latestSnapshotRef.current = restoredSnapshot;
+      await persistSnapshot(restoredSnapshot);
+      showToast(
+        `Restored ${restoredSnapshot.tenants.length} tenants and ${restoredSnapshot.rooms.length} rooms.`,
+        'success',
+        'Backup Restored'
+      );
+      return true;
+    } catch (err) {
+      console.error('Failed to restore backup:', err);
+      showToast('Could not parse or restore backup file.', 'error', 'Restore Failed');
+      return false;
+    }
   };
 
   const updateUserSettings = (newSettings: Partial<UserProfileSettings>) => {
@@ -1419,6 +1553,13 @@ export const RentFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resetToDemoData,
         wipeAllData,
         restoreOfficial2026Ledger,
+        isDesktopApp,
+        saveStatus,
+        lastSavedAt,
+        dbPath,
+        saveNow,
+        exportBackup,
+        restoreBackup,
         userSettings,
         updateUserSettings,
 

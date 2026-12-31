@@ -7,40 +7,93 @@ let mainWindow;
 // 1. Establish Secure Local AppData Database Path on User's PC
 const userDataDir = app.getPath('userData');
 const dbFilePath = path.join(userDataDir, 'rentflow_enterprise_db.json');
+const dbBackupPath = `${dbFilePath}.bak`;
 
 // Ensure directory exists with strict permissions
 if (!fs.existsSync(userDataDir)) {
-  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
 }
 
-// Atomic & Safe Write to Local Disk
+function isValidDatabasePayload(data) {
+  return (
+    data &&
+    typeof data === 'object' &&
+    !Array.isArray(data) &&
+    Array.isArray(data.rooms) &&
+    Array.isArray(data.tenants) &&
+    Array.isArray(data.invoices) &&
+    Array.isArray(data.payments)
+  );
+}
+
+// Atomic & Safe Write to Local Disk (with rolling .bak recovery copy)
 function saveToLocalDisk(data) {
   try {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { success: false, error: 'Invalid database payload' };
+    }
+    const savedAt = new Date().toISOString();
+    const payload = { ...data, lastUpdated: data.lastUpdated || savedAt };
+    const serialized = JSON.stringify(payload, null, 2);
     const tempPath = `${dbFilePath}.tmp`;
-    const serialized = JSON.stringify(data, null, 2);
-    // Write to temporary file first then rename atomically to prevent corruption
-    fs.writeFileSync(tempPath, serialized, 'utf8');
+
+    // Write to temporary file first with restricted permissions
+    fs.writeFileSync(tempPath, serialized, { encoding: 'utf8', mode: 0o600 });
+
+    // Preserve previous valid DB as rolling .bak before overwriting
+    if (fs.existsSync(dbFilePath)) {
+      try {
+        fs.copyFileSync(dbFilePath, dbBackupPath);
+      } catch (bakErr) {
+        console.warn('Could not update rolling .bak file:', bakErr);
+      }
+    }
+
+    // Rename atomically to prevent partial/corrupted writes
     try {
       fs.renameSync(tempPath, dbFilePath);
     } catch (renameErr) {
       // Fallback on Windows if target file is briefly locked by AV/indexer
-      fs.writeFileSync(dbFilePath, serialized, 'utf8');
+      fs.writeFileSync(dbFilePath, serialized, { encoding: 'utf8', mode: 0o600 });
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch (_) {
+        // ignore cleanup error
+      }
     }
-    return { success: true };
+    return { success: true, savedAt, path: dbFilePath };
   } catch (err) {
     console.error('Failed to write database to disk:', err);
     return { success: false, error: err.message };
   }
 }
 
-function readFromLocalDisk() {
+function readJsonFileSafe(filePath) {
   try {
-    if (fs.existsSync(dbFilePath)) {
-      const raw = fs.readFileSync(dbFilePath, 'utf8');
-      return JSON.parse(raw);
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      if (!raw || !raw.trim()) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed;
+      }
     }
   } catch (err) {
-    console.error('Failed to read database from disk:', err);
+    console.error(`Failed to read database file (${filePath}):`, err);
+  }
+  return null;
+}
+
+function readFromLocalDisk() {
+  const primary = readJsonFileSafe(dbFilePath);
+  if (primary) return primary;
+
+  // Automatic fallback to rolling backup if primary file is missing/corrupted
+  const backup = readJsonFileSafe(dbBackupPath);
+  if (backup) {
+    console.warn('Recovered database from rolling backup file.');
+    saveToLocalDisk(backup);
+    return backup;
   }
   return null;
 }
@@ -52,6 +105,10 @@ ipcMain.handle('db:read', async () => {
 
 ipcMain.handle('db:write', async (_, data) => {
   return saveToLocalDisk(data);
+});
+
+ipcMain.on('db:write-sync', (event, data) => {
+  event.returnValue = saveToLocalDisk(data);
 });
 
 ipcMain.handle('db:path', async () => {
@@ -69,15 +126,43 @@ ipcMain.handle('db:backup', async () => {
     try {
       const data = readFromLocalDisk();
       if (data) {
-        fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), 'utf8');
+        fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
         return { success: true, path: result.filePath };
       }
+      return { success: false, error: 'No saved data found to backup.' };
     } catch (err) {
       console.error('Failed to write backup:', err);
       return { success: false, error: err.message };
     }
   }
-  return { success: false };
+  return { success: false, canceled: true };
+});
+
+ipcMain.handle('db:restore', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Restore RentFlow Database Backup',
+    properties: ['openFile'],
+    filters: [{ name: 'JSON Database Backup', extensions: ['json'] }],
+  });
+
+  if (!result.canceled && result.filePaths && result.filePaths[0]) {
+    try {
+      const parsed = readJsonFileSafe(result.filePaths[0]);
+      if (!isValidDatabasePayload(parsed)) {
+        return { success: false, error: 'Selected file is not a valid RentFlow backup.' };
+      }
+      const restored = { ...parsed, isWiped: false, lastUpdated: new Date().toISOString() };
+      const writeResult = saveToLocalDisk(restored);
+      if (!writeResult.success) {
+        return { success: false, error: writeResult.error };
+      }
+      return { success: true, data: restored, path: result.filePaths[0], savedAt: writeResult.savedAt };
+    } catch (err) {
+      console.error('Failed to restore backup:', err);
+      return { success: false, error: err.message };
+    }
+  }
+  return { success: false, canceled: true };
 });
 
 function createWindow() {
